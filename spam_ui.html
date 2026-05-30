@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SpamFilter — Email Intelligence</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0c0f;
+    --bg2: #111418;
+    --bg3: #181c22;
+    --border: #232830;
+    --border2: #2e3540;
+    --amber: #f59e0b;
+    --amber-dim: #92610a;
+    --amber-glow: rgba(245,158,11,0.08);
+    --red: #ef4444;
+    --red-dim: #7f1d1d;
+    --green: #22c55e;
+    --green-dim: #14532d;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --muted2: #475569;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    min-height: 100vh;
+  }
+
+  /* ── SIDEBAR ── */
+  .sidebar {
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+  }
+
+  .logo {
+    padding: 24px 20px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .logo-mark {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--amber);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .logo-name {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: -0.5px;
+  }
+
+  .logo-name span { color: var(--amber); }
+
+  .nav {
+    padding: 16px 12px;
+    flex: 1;
+  }
+
+  .nav-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--muted2);
+    text-transform: uppercase;
+    padding: 0 8px;
+    margin-bottom: 6px;
+    margin-top: 16px;
+  }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: var(--mono);
+    border: 1px solid transparent;
+    margin-bottom: 2px;
+  }
+
+  .nav-item:hover { color: var(--text); background: var(--bg3); }
+
+  .nav-item.active {
+    color: var(--amber);
+    background: var(--amber-glow);
+    border-color: var(--amber-dim);
+  }
+
+  .nav-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.6;
+    flex-shrink: 0;
+  }
+
+  .nav-item.active .nav-dot { opacity: 1; }
+
+  .badge {
+    margin-left: auto;
+    font-size: 10px;
+    padding: 1px 7px;
+    border-radius: 20px;
+    background: var(--bg3);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+
+  .nav-item.active .badge {
+    background: var(--amber-glow);
+    color: var(--amber);
+    border-color: var(--amber-dim);
+  }
+
+  .sidebar-footer {
+    padding: 16px 20px;
+    border-top: 1px solid var(--border);
+  }
+
+  .model-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted2);
+  }
+
+  .model-tag span {
+    color: var(--green);
+    margin-right: 6px;
+  }
+
+  /* ── MAIN ── */
+  .main {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .topbar {
+    height: 56px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 28px;
+    gap: 16px;
+    background: var(--bg2);
+  }
+
+  .topbar-title {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .topbar-title span { color: var(--text); }
+
+  .topbar-divider {
+    width: 1px; height: 16px;
+    background: var(--border);
+  }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: pulse 2s infinite;
+    margin-left: auto;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .status-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--green);
+  }
+
+  /* ── CONTENT ── */
+  .content {
+    padding: 28px;
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    gap: 20px;
+    align-items: start;
+  }
+
+  .panel {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .panel-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .panel-icon {
+    width: 18px; height: 18px;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .panel-body { padding: 18px; }
+
+  /* ── TEXTAREA ── */
+  .input-wrap {
+    position: relative;
+  }
+
+  .email-textarea {
+    width: 100%;
+    min-height: 200px;
+    background: var(--bg);
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.7;
+    padding: 16px;
+    resize: vertical;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .email-textarea::placeholder { color: var(--muted2); }
+  .email-textarea:focus { border-color: var(--amber-dim); }
+
+  .char-count {
+    position: absolute;
+    bottom: 10px;
+    right: 12px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted2);
+  }
+
+  /* ── ACTIONS ── */
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 9px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid;
+    transition: all 0.15s;
+    letter-spacing: 0.5px;
+  }
+
+  .btn-primary {
+    background: var(--amber);
+    color: #000;
+    border-color: var(--amber);
+    font-weight: 600;
+  }
+
+  .btn-primary:hover { background: #fbbf24; }
+  .btn-primary:active { transform: scale(0.98); }
+
+  .btn-secondary {
+    background: transparent;
+    color: var(--muted);
+    border-color: var(--border2);
+  }
+
+  .btn-secondary:hover { color: var(--text); border-color: var(--muted2); }
+
+  .btn-spam {
+    background: transparent;
+    color: #f87171;
+    border-color: #7f1d1d;
+  }
+
+  .btn-spam:hover { background: rgba(239,68,68,0.08); }
+
+  .btn-ham {
+    background: transparent;
+    color: #4ade80;
+    border-color: #14532d;
+  }
+
+  .btn-ham:hover { background: rgba(34,197,94,0.08); }
+
+  /* ── RESULT ── */
+  .result-card {
+    border-radius: 10px;
+    overflow: hidden;
+    margin-top: 18px;
+    border: 1px solid var(--border);
+    display: none;
+    animation: slideIn 0.3s ease;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .result-card.visible { display: block; }
+
+  .result-banner {
+    padding: 20px 20px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .result-verdict {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+  }
+
+  .result-sub {
+    font-family: var(--mono);
+    font-size: 11px;
+    margin-top: 4px;
+    opacity: 0.7;
+  }
+
+  .result-pct {
+    font-family: var(--mono);
+    font-size: 42px;
+    font-weight: 600;
+    letter-spacing: -2px;
+    line-height: 1;
+  }
+
+  .pct-label {
+    font-size: 14px;
+    font-weight: 400;
+    opacity: 0.6;
+  }
+
+  .result-bar-wrap {
+    padding: 0 20px 16px;
+  }
+
+  .bar-track {
+    height: 4px;
+    background: var(--bg3);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.6s cubic-bezier(0.4,0,0.2,1);
+  }
+
+  .bar-labels {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted2);
+    margin-top: 5px;
+  }
+
+  /* ── SIGNALS ── */
+  .signals-wrap {
+    padding: 14px 20px;
+    border-top: 1px solid var(--border);
+  }
+
+  .signals-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted2);
+    margin-bottom: 10px;
+  }
+
+  .signal-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 7px;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  .signal-word {
+    width: 120px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .signal-bar-wrap {
+    flex: 1;
+    height: 3px;
+    background: var(--bg3);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .signal-bar {
+    height: 100%;
+    border-radius: 2px;
+  }
+
+  .signal-score {
+    width: 32px;
+    text-align: right;
+    color: var(--muted);
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+
+  /* ── RIGHT COLUMN ── */
+  .right-col { display: flex; flex-direction: column; gap: 16px; }
+
+  /* ── STATS ── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding: 16px;
+  }
+
+  .stat-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 14px 12px;
+  }
+
+  .stat-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted2);
+    margin-bottom: 8px;
+  }
+
+  .stat-value {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1;
+  }
+
+  .stat-unit {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  /* ── SAMPLES ── */
+  .samples-list { padding: 4px 14px 14px; }
+
+  .sample-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.15s;
+    margin-bottom: 2px;
+  }
+
+  .sample-item:hover {
+    background: var(--bg3);
+    border-color: var(--border);
+  }
+
+  .sample-tag {
+    font-family: var(--mono);
+    font-size: 9px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    letter-spacing: 0.5px;
+    flex-shrink: 0;
+    margin-top: 1px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  .tag-spam { background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid #7f1d1d; }
+  .tag-ham { background: rgba(34,197,94,0.12); color: #4ade80; border: 1px solid #14532d; }
+
+  .sample-text {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+    font-family: var(--sans);
+  }
+
+  /* ── HISTORY ── */
+  .history-list { padding: 4px 14px 14px; }
+
+  .history-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  .history-item:last-child { border-bottom: none; }
+
+  .history-verdict {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .history-txt {
+    flex: 1;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+  }
+
+  .history-pct {
+    font-size: 11px;
+    color: var(--muted2);
+    flex-shrink: 0;
+  }
+
+  .empty-state {
+    padding: 20px 14px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted2);
+    text-align: center;
+  }
+
+  /* ── LOADING ANIMATION ── */
+  .scan-anim {
+    display: none;
+    gap: 6px;
+    align-items: center;
+    padding: 14px 18px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--amber);
+  }
+
+  .scan-anim.active { display: flex; }
+
+  .scan-dots span {
+    display: inline-block;
+    width: 4px; height: 4px;
+    border-radius: 50%;
+    background: var(--amber);
+    margin-right: 3px;
+    animation: blink 1.2s infinite;
+  }
+
+  .scan-dots span:nth-child(2) { animation-delay: 0.2s; }
+  .scan-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+  @keyframes blink {
+    0%, 80%, 100% { opacity: 0.2; }
+    40% { opacity: 1; }
+  }
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="logo">
+      <div class="logo-mark">&#9632; v2.4.1</div>
+      <div class="logo-name">Spam<span>Filter</span></div>
+    </div>
+
+    <nav class="nav">
+      <div class="nav-label">Tools</div>
+      <div class="nav-item active">
+        <div class="nav-dot"></div>
+        Classifier
+        <span class="badge">active</span>
+      </div>
+      <div class="nav-item">
+        <div class="nav-dot"></div>
+        Batch Scan
+        <span class="badge">soon</span>
+      </div>
+      <div class="nav-item">
+        <div class="nav-dot"></div>
+        Rule Editor
+      </div>
+
+      <div class="nav-label">Analytics</div>
+      <div class="nav-item">
+        <div class="nav-dot"></div>
+        Dashboard
+      </div>
+      <div class="nav-item">
+        <div class="nav-dot"></div>
+        Signal Report
+      </div>
+      <div class="nav-item">
+        <div class="nav-dot"></div>
+        History
+        <span class="badge" id="histBadge">0</span>
+      </div>
+
+      <div class="nav-label">Model</div>
+      <div class="nav-item">
+        <div class="nav-dot"></div>
+        Naive Bayes
+        <span class="badge">active</span>
+      </div>
+      <div class="nav-item">
+        <div class="nav-dot"></div>
+        Logistic Reg.
+      </div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="model-tag"><span>●</span> Model online · TF-IDF</div>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="topbar">
+      <div class="topbar-title">tools / <span>classifier</span></div>
+      <div class="topbar-divider"></div>
+      <div class="topbar-title">Naive Bayes · TF-IDF · bigram</div>
+      <div class="status-dot"></div>
+      <div class="status-label">online</div>
+    </div>
+
+    <div class="content">
+      <!-- LEFT -->
+      <div>
+        <!-- Input Panel -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-icon">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                <rect x="1" y="3" width="14" height="10" rx="2" stroke="#64748b" stroke-width="1.2"/>
+                <path d="M1 5l7 5 7-5" stroke="#64748b" stroke-width="1.2"/>
+              </svg>
+            </div>
+            <div class="panel-title">Email Input</div>
+          </div>
+          <div class="panel-body">
+            <div class="input-wrap">
+              <textarea class="email-textarea" id="emailInput"
+                placeholder="Paste email content here…&#10;&#10;Subject, body, headers — paste anything."></textarea>
+              <div class="char-count" id="charCount">0 chars</div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-primary" onclick="classify()">▶ Analyze</button>
+              <button class="btn btn-secondary" onclick="clearInput()">Clear</button>
+              <button class="btn btn-spam" onclick="loadSample('spam')">Load spam</button>
+              <button class="btn btn-ham" onclick="loadSample('ham')">Load ham</button>
+            </div>
+          </div>
+
+          <!-- scanning animation -->
+          <div class="scan-anim" id="scanAnim">
+            <div class="scan-dots"><span></span><span></span><span></span></div>
+            Analyzing tokens…
+          </div>
+
+          <!-- Result -->
+          <div class="result-card" id="resultCard">
+            <div class="result-banner" id="resultBanner">
+              <div>
+                <div class="result-verdict" id="resultVerdict"></div>
+                <div class="result-sub" id="resultSub"></div>
+              </div>
+              <div>
+                <div class="result-pct" id="resultPct"></div>
+                <div style="font-family:var(--mono);font-size:10px;text-align:right;opacity:0.5;margin-top:2px;">spam prob</div>
+              </div>
+            </div>
+            <div class="result-bar-wrap">
+              <div class="bar-track">
+                <div class="bar-fill" id="barFill" style="width:0%"></div>
+              </div>
+              <div class="bar-labels"><span>ham</span><span>spam</span></div>
+            </div>
+            <div class="signals-wrap">
+              <div class="signals-title">Top signals</div>
+              <div id="signalRows"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT -->
+      <div class="right-col">
+        <!-- Stats -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Session Stats</div>
+          </div>
+          <div class="stats-grid">
+            <div class="stat-item">
+              <div class="stat-label">Analyzed</div>
+              <div class="stat-value" id="statTotal">0</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-label">Spam found</div>
+              <div class="stat-value" style="color:#f87171" id="statSpam">0</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-label">Ham found</div>
+              <div class="stat-value" style="color:#4ade80" id="statHam">0</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-label">Spam rate</div>
+              <div class="stat-value" id="statRate">—<span class="stat-unit"></span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Samples -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Sample Emails</div>
+          </div>
+          <div class="samples-list" id="samplesList"></div>
+        </div>
+
+        <!-- History -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Recent</div>
+          </div>
+          <div class="history-list" id="historyList">
+            <div class="empty-state">No scans yet</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const SPAM_WORDS = {
+  'free':3.2,'click here':3.4,'win':3.1,'winner':3.4,'prize':3.3,'claim':2.9,
+  'urgent':2.7,'congratulations':3.0,'limited offer':3.1,'act now':3.5,'cash':2.6,
+  'money':2.3,'earn':2.5,'guaranteed':3.0,'discount':1.8,'verify':2.0,
+  'suspended':2.8,'bank details':3.2,'loan':2.7,'credit':2.1,'bitcoin':3.1,
+  'crypto':2.8,'profit':2.4,'weight loss':3.2,'medication':2.5,'pharmacy':2.8,
+  'prescription':2.4,'viagra':4.0,'cheap meds':3.5,'lowest price':3.0,
+  'no prescription':3.3,'gift card':3.3,'lottery':3.8,'selected':2.3,
+  'lucky':2.5,'reward':2.6,'risk free':3.2,'double your':2.9,'invest now':3.0,
+  'click now':3.2,'call now':3.2,'reply with':2.4,'send your':2.3,'click':1.8,
+  'account compromised':3.5,'free entry':3.1,'100%':2.1,'!!!':2.8,
+};
+
+const HAM_WORDS = {
+  'meeting':2.1,'schedule':1.8,'agenda':2.0,'attached':1.9,'please find':2.2,
+  'regards':2.3,'thanks':1.8,'thank you':1.9,'team':1.4,'project':1.6,
+  'report':1.7,'review':1.5,'deadline':1.7,'following up':2.0,
+  'let me know':1.8,'looking forward':2.1,'conference':1.6,'zoom':1.8,
+  'standup':2.0,'pull request':2.3,'feedback':1.7,'invoice':1.8,
+  'quarterly':1.8,'performance review':2.1,'reminder':1.3,'reschedule':1.9,
+  'your order':1.5,'dispatched':1.6,'hi team':2.0,'good morning':1.6,
+};
+
+const SAMPLES = [
+  {label:'spam',text:"Congratulations! You've been selected for a $1,000 gift card lottery. Click here NOW to claim your reward — limited offer!"},
+  {label:'spam',text:"URGENT: Your account has been compromised. Verify your bank details immediately or lose access forever. Reply with your password."},
+  {label:'spam',text:"Earn $5,000/week from home — guaranteed! Our proven Bitcoin investment system delivers 100% returns. Act now!"},
+  {label:'spam',text:"FREE Viagra pills — no prescription required! Lowest price online. Buy now and get 80% discount. Fast worldwide shipping."},
+  {label:'ham',text:"Hey, just following up on the Q3 report. Could you share the updated slides before Thursday's meeting? Thanks!"},
+  {label:'ham',text:"Reminder: the team standup is at 10 AM tomorrow in Conference Room B. Please bring your project updates."},
+  {label:'ham',text:"Hi, thanks for sending over the draft. I've left some feedback in the document — let me know if you'd like to discuss."},
+  {label:'ham',text:"Your order has been dispatched and will arrive in 2–3 business days. Please find the invoice attached."},
+];
+
+const SPAM_SAMPLES = [
+  "Congratulations! You've been selected for a $1,000 gift card lottery. Click here NOW to claim your reward!",
+  "URGENT: Your bank account has been compromised. Verify your details or lose access forever. Reply with your password.",
+  "Earn $5,000/week from home — guaranteed! Act now! Our proven system delivers 100% returns. Click now!",
+  "FREE Viagra — no prescription required! Lowest price online. Buy now, 80% discount. Fast worldwide shipping.",
+];
+
+const HAM_SAMPLES = [
+  "Hey, just following up on the Q3 report. Could you share the slides before Thursday's meeting? Thanks!",
+  "Reminder: team standup is at 10 AM tomorrow. Please bring your project updates. Looking forward to it.",
+  "Hi, I've left some feedback in the draft document — let me know if you'd like to discuss any of the changes.",
+];
+
+let stats = { total:0, spam:0, ham:0 };
+let history = [];
+
+function scoreText(text) {
+  const lower = text.toLowerCase();
+  let spamScore = 1, hamScore = 1;
+  const hits = [];
+  for (const [w, s] of Object.entries(SPAM_WORDS)) {
+    if (lower.includes(w)) { spamScore += s; hits.push({w, s, type:'spam'}); }
+  }
+  for (const [w, s] of Object.entries(HAM_WORDS)) {
+    if (lower.includes(w)) { hamScore += s; hits.push({w, s, type:'ham'}); }
+  }
+  const prob = Math.min(0.99, Math.max(0.01, spamScore / (spamScore + hamScore)));
+  hits.sort((a,b) => b.s - a.s);
+  return { prob, hits: hits.slice(0, 8), spamScore, hamScore };
+}
+
+function classify() {
+  const txt = document.getElementById('emailInput').value.trim();
+  if (!txt) return;
+
+  document.getElementById('resultCard').classList.remove('visible');
+  document.getElementById('scanAnim').classList.add('active');
+
+  setTimeout(() => {
+    document.getElementById('scanAnim').classList.remove('active');
+    const { prob, hits } = scoreText(txt);
+    showResult(prob, hits, txt);
+  }, 600);
+}
+
+function showResult(prob, hits, txt) {
+  const isSpam = prob > 0.5;
+  const pct = Math.round(prob * 100);
+
+  const banner = document.getElementById('resultBanner');
+  banner.style.background = isSpam
+    ? 'linear-gradient(135deg, rgba(127,29,29,0.4), rgba(239,68,68,0.08))'
+    : 'linear-gradient(135deg, rgba(20,83,45,0.4), rgba(34,197,94,0.06))';
+
+  const verdictColor = isSpam ? '#f87171' : '#4ade80';
+  document.getElementById('resultVerdict').style.color = verdictColor;
+  document.getElementById('resultVerdict').textContent = isSpam ? '⚠ SPAM DETECTED' : '✓ CLEAN EMAIL';
+  document.getElementById('resultSub').style.color = verdictColor;
+  document.getElementById('resultSub').textContent = isSpam
+    ? 'High spam probability — do not engage.'
+    : 'No significant spam signals found.';
+  document.getElementById('resultPct').style.color = verdictColor;
+  document.getElementById('resultPct').textContent = pct + '%';
+
+  const bar = document.getElementById('barFill');
+  bar.style.width = pct + '%';
+  bar.style.background = isSpam
+    ? 'linear-gradient(90deg, #ef4444, #f87171)'
+    : 'linear-gradient(90deg, #16a34a, #22c55e)';
+
+  const maxScore = hits.length ? hits[0].s : 1;
+  document.getElementById('signalRows').innerHTML = hits.length
+    ? hits.map(h => `
+        <div class="signal-row">
+          <div class="signal-word">${h.w}</div>
+          <div class="signal-bar-wrap">
+            <div class="signal-bar" style="width:${Math.round(h.s/maxScore*100)}%;background:${h.type==='spam'?'#ef4444':'#22c55e'}"></div>
+          </div>
+          <div class="signal-score">+${h.s.toFixed(1)}</div>
+        </div>`).join('')
+    : '<div style="font-family:var(--mono);font-size:11px;color:var(--muted2)">No strong signals found</div>';
+
+  document.getElementById('resultCard').classList.add('visible');
+
+  // stats
+  stats.total++;
+  if (isSpam) stats.spam++; else stats.ham++;
+  document.getElementById('statTotal').textContent = stats.total;
+  document.getElementById('statSpam').textContent = stats.spam;
+  document.getElementById('statHam').textContent = stats.ham;
+  document.getElementById('statRate').textContent = Math.round(stats.spam/stats.total*100) + '%';
+
+  // history
+  history.unshift({ pct, isSpam, txt });
+  if (history.length > 8) history.pop();
+  document.getElementById('histBadge').textContent = history.length;
+  renderHistory();
+}
+
+function renderHistory() {
+  const el = document.getElementById('historyList');
+  if (!history.length) { el.innerHTML = '<div class="empty-state">No scans yet</div>'; return; }
+  el.innerHTML = history.map(h => `
+    <div class="history-item">
+      <div class="history-verdict" style="background:${h.isSpam?'#ef4444':'#22c55e'};box-shadow:0 0 6px ${h.isSpam?'#ef4444':'#22c55e'}"></div>
+      <div class="history-txt">${h.txt.slice(0,55)}…</div>
+      <div class="history-pct" style="color:${h.isSpam?'#f87171':'#4ade80'}">${h.pct}%</div>
+    </div>`).join('');
+}
+
+function clearInput() {
+  document.getElementById('emailInput').value = '';
+  document.getElementById('charCount').textContent = '0 chars';
+  document.getElementById('resultCard').classList.remove('visible');
+}
+
+function loadSample(type) {
+  const arr = type === 'spam' ? SPAM_SAMPLES : HAM_SAMPLES;
+  const txt = arr[Math.floor(Math.random() * arr.length)];
+  document.getElementById('emailInput').value = txt;
+  document.getElementById('charCount').textContent = txt.length + ' chars';
+  classify();
+}
+
+// Char counter
+document.getElementById('emailInput').addEventListener('input', function() {
+  document.getElementById('charCount').textContent = this.value.length + ' chars';
+});
+
+// Render samples
+document.getElementById('samplesList').innerHTML = SAMPLES.map(s => `
+  <div class="sample-item" onclick="useSample('${s.text.replace(/'/g,"\\'")}')">
+    <span class="sample-tag ${s.label==='spam'?'tag-spam':'tag-ham'}">${s.label}</span>
+    <div class="sample-text">${s.text.slice(0,60)}…</div>
+  </div>`).join('');
+
+function useSample(txt) {
+  document.getElementById('emailInput').value = txt;
+  document.getElementById('charCount').textContent = txt.length + ' chars';
+  classify();
+}
+</script>
+</body>
+</html>
